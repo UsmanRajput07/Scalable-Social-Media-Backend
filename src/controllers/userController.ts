@@ -1,42 +1,52 @@
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import { prisma } from "../../libs/prisma.js";
 import { upsertUser } from "../services/user.service.js";
+import createHttpError from "http-errors";
 
-export const getUsers = async (req: Request, res: Response) => {
+export const getUsers = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   try {
     const users = await prisma.user.findMany();
-    return res.json({ message: "users found successfully", data: users });
-  } catch (err) {
-    console.log(err);
-    return res.status(500).json({ message: "Internal server error" });
+    res.json({ message: "Users fetched successfully", data: users });
+  } catch (error) {
+    next(createHttpError(500, "Failed to fetch users"));
   }
 };
-export const getUser = async (req: Request, res: Response) => {
+export const getUser = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   const { email } = req.body;
 
+  if (!email) {
+    return next(createHttpError(400, "Email is required"));
+  }
+
   try {
-    const user = await prisma.user.findUnique({
-      where: {
-        email: email,
-      },
-    });
+    const user = await prisma.user.findUnique({ where: { email } });
 
     if (!user) {
-      return res.status(404).json({ message: "User not found" });
+      throw createHttpError(404, "User not found");
     }
-    return res.json({ message: `user found successfull`, data: user });
-  } catch (err) {
-    console.log(err);
-    return res.status(500).json({ message: "Internal server error" });
+
+    res.json({ message: "User found successfully", data: user });
+  } catch (error) {
+    next(error);
   }
 };
 
-export const createUser = async (req: Request, res: Response) => {
+export const createUser = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   const { name, email } = req.body;
   if (!name || !email) {
-    return res.status(400).json({
-      message: "userName and email required to create the user",
-    });
+    return next(createHttpError(400, "Name and email are required"));
   }
   try {
     const user = await upsertUser(name, email);
@@ -45,39 +55,36 @@ export const createUser = async (req: Request, res: Response) => {
       data: user,
     });
   } catch (err) {
-    console.log(err);
-    return res.status(500).json({
-      message: "error while find the user in database",
-    });
+    next(createHttpError(500, "Failed to create user"));
   }
 };
 
-export const deleteUser = async (req: Request, res: Response) => {
+export const deleteUser = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
   const { email } = req.body;
 
   if (!email) {
-    return res.status(400).json({ message: "Email is required" });
+    return next(createHttpError(400, "Email is required"));
   }
 
   try {
     const user = await prisma.user.update({
       where: { email },
-      data: {
-        deletedAt: new Date(),
-      },
+      data: { deletedAt: new Date() },
     });
 
-    return res.json({
+    res.json({
       message: "User soft-deleted successfully",
       data: user,
     });
-  } catch (err) {
-    console.error(err);
-    return res.status(404).json({
-      message: "User not found or already deleted",
-    });
+  } catch (error) {
+    next(createHttpError(404, "User not found or already deleted"));
   }
 };
+
 export const restoreUser = async (req: Request, res: Response) => {
   const { email } = req.body;
 
